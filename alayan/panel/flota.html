@@ -39,6 +39,9 @@ const FIELDS = [['name', 'Nombre'], ['plate', 'Etiqueta (arriba del nombre)'], [
 function markDirty(v = true) { dirty = v; $('dirty').textContent = v ? 'Hay cambios sin guardar' : ''; }
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 
+// Miniatura ligera (480 px) de las fotos subidas; si no existe, el propio <img> vuelve al original (onerror)
+const thumb = src => src.replace(/^\/uploads\/([\w.-]+)$/, '/uploads/w/480/$1');
+
 function render() {
   $('cars').innerHTML = fleet.map((car, ci) => `
     <section class="card car" data-ci="${ci}">
@@ -60,7 +63,7 @@ function render() {
       <label style="margin-top:6px">Fotos (${car.images.length}/${maxImages}) · JPG, PNG o WebP (se reducen solas al subirlas)</label>
       <div class="photos">
         ${car.images.map((src, i) => `<div class="photo">
-          <img src="${esc(src)}" alt="" loading="lazy">
+          <img src="${esc(thumb(src))}" alt="" loading="lazy" onerror="if(!this.dataset.f){this.dataset.f=1;this.src=this.dataset.o}" data-o="${esc(src)}">
           ${i === 0 ? '<span class="first">PORTADA</span>' : ''}
           <div class="ops">
             <button class="ghost" data-img="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''} title="Mover a la izquierda">←</button>

@@ -2,6 +2,7 @@
 // Precio, datos del trayecto, formulario de reserva ya rellenado, preguntas frecuentes y enlaces a otras rutas.
 import { useState } from 'react';
 import BookingForm from './BookingForm.jsx';
+import ResponsiveImage from './ResponsiveImage.jsx';
 import { fill } from './util.js';
 import { money } from './pricing.js';
 import { HOME, ROUTES_INDEX, GROUP_PATH, routeList, routePath, routeVars } from './routes.js';
@@ -159,6 +160,7 @@ export function GroupPage({ content, t, lang, waBase }) {
   // Foto: la furgoneta de la flota (nombre con «furgoneta», «van» u «8»), si no, el primer coche
   const van = content.fleet.find(c => /furgoneta|van|8/i.test(c.ES.name)) || content.fleet[0];
   const photo = van?.images?.[0];
+  const photoDims = van?.sizes?.[0];
   const faq = g.faq.map(f => ({ q: fill(f.q, v), a: fill(f.a, v) }));
   const all = routeList(p);
   const related = [...all.filter(x => x.kind === 'airport'), ...all.filter(x => x.dest?.type === 'ciudad')].slice(0, 8);
@@ -180,7 +182,7 @@ export function GroupPage({ content, t, lang, waBase }) {
               </div>
             </div>
             <div>
-              {photo && <img src={photo} alt={title} className="w-full aspect-[4/3] object-cover rounded-[28px] border border-white/10" />}
+              {photo && <ResponsiveImage src={photo} dims={photoDims} sizes="(min-width: 1024px) 560px, 92vw" alt={title} className="w-full aspect-[4/3] object-cover rounded-[28px] border border-white/10" />}
               <div className="mt-3 grid grid-cols-2 gap-3">
                 {g.facts.map(f => (
                   <div key={f.label} className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">

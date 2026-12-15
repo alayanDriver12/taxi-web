@@ -15,6 +15,7 @@ const { createNotifier } = require('./lib/notify');
 const { createBackups } = require('./lib/backup');
 const { createPricing } = require('./lib/pricing');
 const { createFleet } = require('./lib/fleet');
+const { createImageService } = require('./lib/images');
 
 const {
   PORT = 3000, BASE_URL = `http://localhost:${PORT}`,
@@ -30,10 +31,13 @@ const {
 
 const DIST_DIR = path.join(__dirname, 'dist');     // web compilada (npm run build)
 const PANEL_DIR = path.join(__dirname, 'panel');   // páginas del panel interno
-const UPLOADS_DIR = path.join(path.dirname(DB_PATH), 'uploads'); // imágenes subidas, en el volumen
+const UPLOADS_DIR = path.join(path.dirname(DB_PATH), 'uploads'); // imágenes subidas (originales), en el volumen
+const UPLOADS_CACHE_DIR = path.join(path.dirname(DB_PATH), 'uploads-cache'); // versiones WebP por tamaño: regenerables, fuera de la copia de seguridad
 
 // ---------- Base de datos ----------
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+const images = createImageService({ uploadsDir: UPLOADS_DIR, cacheDir: UPLOADS_CACHE_DIR });
+if (!images.available) console.warn(`⚠️  Sharp no está disponible (${images.error}): las fotos se sirven como se subieron, sin versiones optimizadas`);
 const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
@@ -313,7 +317,8 @@ h1{font-size:20px}b{font-size:28px;display:block;margin:8px 0 20px}button{width:
 }
 
 // Todo lo que necesita la web: textos, tarifas (con precios calculados) y flota
-const siteData = () => ({ ...content.get(), pricing: pricing.publicView(), fleet: fleet.get() });
+const withSizes = car => ({ ...car, sizes: car.images.map(u => (u.startsWith('/uploads/') ? images.dimensions(path.basename(u)) : null)) });
+const siteData = () => ({ ...content.get(), pricing: pricing.publicView(), fleet: fleet.get().map(withSizes) });
 
 app.get('/api/content', (req, res) => res.set('Cache-Control', 'no-cache').json(siteData()));
 
@@ -527,16 +532,21 @@ const IMAGE_TYPES = [
 function removeUpload(url) {
   if (!url?.startsWith('/uploads/')) return;
   fs.rm(path.join(UPLOADS_DIR, path.basename(url)), { force: true }, () => {});
+  images.removeVariants(path.basename(url));
 }
 
-panel.post('/images/:slot', adminOnly, express.raw({ type: 'image/*', limit: '8mb' }), (req, res) => {
+panel.post('/images/:slot', adminOnly, express.raw({ type: 'image/*', limit: '8mb' }), async (req, res) => {
   const { slot } = req.params;
   if (!IMAGE_SLOTS.includes(slot)) return res.status(404).json({ error: 'Imagen desconocida.' });
   const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   const type = IMAGE_TYPES.find(t => t.test(buf));
   if (!type) return res.status(400).json({ error: 'Formato no válido. Usa JPG, PNG o WebP.' });
+  const check = await images.validate(buf);
+  if (!check.ok) return res.status(400).json({ error: check.error });
   const file = `${slot}-${Date.now()}.${type.ext}`;
   fs.writeFileSync(path.join(UPLOADS_DIR, file), buf);
+  images.setDimensions(file, check.width, check.height);
+  images.generateAll(file).catch(() => {}); // versiones por tamaño en segundo plano
   const previous = content.get().images[slot];
   content.setImage(slot, `/uploads/${file}`, req.user.username);
   removeUpload(previous);
@@ -590,17 +600,22 @@ panel.put('/fleet', adminOnly, (req, res) => {
   res.json({ fleet: after, maxImages: fleet.MAX_IMAGES });
   scheduleIndexNow('flota');
 });
-panel.post('/fleet/:id/images', adminOnly, express.raw({ type: 'image/*', limit: '8mb' }), (req, res) => {
+panel.post('/fleet/:id/images', adminOnly, express.raw({ type: 'image/*', limit: '8mb' }), async (req, res) => {
   const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   const type = IMAGE_TYPES.find(t => t.test(buf));
   if (!type) return res.status(400).json({ error: 'Formato no válido. Usa JPG, PNG o WebP.' });
   if (!/^[a-z0-9-]{1,40}$/.test(req.params.id)) return res.status(404).json({ error: 'Vehículo no encontrado.' });
+  const check = await images.validate(buf);
+  if (!check.ok) return res.status(400).json({ error: check.error });
   const file = `car-${req.params.id}-${Date.now()}.${type.ext}`;
   try {
     fs.writeFileSync(path.join(UPLOADS_DIR, file), buf);
+    images.setDimensions(file, check.width, check.height);
     res.json({ fleet: fleet.addImage(req.params.id, `/uploads/${file}`, req.user.username), maxImages: fleet.MAX_IMAGES });
+    images.generateAll(file).catch(() => {}); // versiones por tamaño en segundo plano
   } catch (e) {
     fs.rm(path.join(UPLOADS_DIR, file), { force: true }, () => {});
+    images.removeVariants(file);
     res.status(400).json({ error: e.message });
   }
 });
@@ -812,8 +827,13 @@ app.get('/pago/:token', (req, res) => {
   sendIndex(req, res, { pageTitle: content.get().ES.payment.title, ssr: false });
 });
 
+app.get('/uploads/w/:width/:file', images.handler()); // versiones WebP por tamaño; si falla algo, la original
 app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '30d' }));
 app.use(express.static(DIST_DIR, { index: false, maxAge: '7d' }));
 app.get('/health', (_, res) => res.send('ok'));
 
-app.listen(PORT, () => console.log(`Alayan Driver en ${BASE_URL}  (panel: /login)`));
+app.listen(PORT, () => {
+  console.log(`Alayan Driver en ${BASE_URL}  (panel: /login)`);
+  // Versiones de las fotos ya subidas, en segundo plano y de una en una (las originales no se tocan)
+  if (process.env.IMAGE_WARMUP !== 'false') images.warm().then(r => r.files && console.log(`🖼️  Fotos optimizadas: ${r.files} archivos revisados`)).catch(e => console.warn('Optimización de fotos:', e.message));
+});

@@ -1,11 +1,14 @@
 // Sección «Flota»: carrusel de vehículos y, dentro de cada uno, carrusel de fotos.
 // Los coches, sus textos y sus fotos se gestionan en /admin/flota.
 import { useEffect, useRef, useState } from 'react';
+import ResponsiveImage from './ResponsiveImage.jsx';
 
 const arrow = 'grid place-items-center rounded-full border transition disabled:opacity-30 disabled:pointer-events-none';
 
 // Carrusel de fotos de un coche (deslizar sobre la foto no mueve el carrusel de coches)
-function Photos({ images, alt }) {
+const SIZES = '(min-width: 768px) min(50vw, 700px), 86vw';
+
+function Photos({ images, sizes: dims = [], alt }) {
   const track = useRef(null);
   const [index, setIndex] = useState(0);
 
@@ -30,11 +33,12 @@ function Photos({ images, alt }) {
         className="flex h-[360px] md:h-[460px] overflow-x-auto snap-x snap-mandatory overscroll-x-contain scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {images.map((src, i) => (
-          <img
+          <ResponsiveImage
             key={src}
             src={src}
+            dims={dims[i]}
+            sizes={SIZES}
             alt={i === 0 ? alt : ''}
-            loading="lazy"
             draggable="false"
             className="w-full h-full flex-none snap-center object-cover"
           />
@@ -65,7 +69,7 @@ function CarCard({ car, lang, i }) {
   const c = car[lang];
   return (
     <div className="relative overflow-hidden rounded-[28px] bg-[#111] border border-white/10 h-full">
-      <Photos images={car.images} alt={c.name} />
+      <Photos images={car.images} sizes={car.sizes} alt={c.name} />
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/10 to-transparent" />
       <div className="pointer-events-none absolute bottom-0 p-7 md:p-8">
         {c.plate && (

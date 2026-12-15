@@ -179,6 +179,50 @@ try {
   ok((await call('/api/panel/pricing', { as: 'gestor' })).status === 403, 'el gestor no puede tocar tarifas');
   ok((await call('/api/panel/content', { as: 'gestor' })).status === 403, 'el gestor no puede editar la web');
   ok((await call('/api/panel/companies', { as: 'gestor' })).status === 403, 'el gestor no puede gestionar empresas');
+
+  section('Imágenes: validación al subir y versiones WebP');
+  {
+    const { createRequire } = await import('node:module');
+    const sharp = createRequire(import.meta.url)('sharp');
+    const { writeFileSync, existsSync } = await import('node:fs');
+    const png = await sharp({ create: { width: 2400, height: 1600, channels: 3, background: { r: 200, g: 120, b: 40 } } }).png().toBuffer();
+    const up = async (id, buf, type = 'image/png') => {
+      const r = await fetch(B + `/api/panel/fleet/${id}/images`, { method: 'POST', headers: { 'Content-Type': type, cookie: jar.admin }, body: buf });
+      return { status: r.status, data: await r.json().catch(() => ({})) };
+    };
+    const carId = (await call('/api/panel/fleet', { as: 'admin' })).data.fleet[0].id;
+    const good = await up(carId, png);
+    const url = good.data.fleet?.find(c => c.id === carId)?.images.at(-1);
+    ok(good.status === 200 && /^\/uploads\/car-/.test(url || ''), 'subir un PNG válido a la flota funciona');
+    const file = (url || '').split('/').pop();
+    const orig = await fetch(B + url);
+    ok(orig.status === 200 && (await orig.arrayBuffer()).byteLength === png.length, 'el original se guarda y se sirve sin cambios');
+    const v480 = await fetch(B + `/uploads/w/480/${file}`);
+    const b480 = Buffer.from(await v480.arrayBuffer());
+    const m480 = await sharp(b480).metadata();
+    ok(v480.status === 200 && v480.headers.get('content-type') === 'image/webp' && m480.format === 'webp' && m480.width === 480, 'la variante de 480 px es WebP de 480 px de ancho');
+    ok(b480.length < png.length, 'la variante pesa menos que el original (' + b480.length + ' < ' + png.length + ')');
+    ok(/immutable/.test(v480.headers.get('cache-control') || ''), 'la variante lleva caché larga');
+    const big = await fetch(B + `/uploads/w/1600/${file}`);
+    ok(big.status === 200 && (await sharp(Buffer.from(await big.arrayBuffer())).metadata()).width === 1600, 'la variante de 1600 px existe');
+    ok((await fetch(B + `/uploads/w/777/${file}`)).status === 404, 'un ancho no permitido da 404');
+    ok((await fetch(B + '/uploads/w/480/no-existe.png')).status === 404, 'una foto inexistente da 404');
+    ok((await fetch(B + '/uploads/w/480/..%2Fx.png')).status === 404, 'nombre con ruta da 404');
+    ok((await up(carId, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('esto no es una imagen')]))).status === 400, 'un PNG corrupto con cabecera válida se rechaza (400)');
+    const huge = await sharp({ create: { width: 13000, height: 40, channels: 3, background: '#fff' } }).png().toBuffer();
+    ok((await up(carId, huge)).status === 400, 'dimensiones fuera de rango se rechazan (400)');
+    const tiny = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer();
+    ok((await up(carId, tiny)).status === 400, 'una imagen minúscula se rechaza (400)');
+    // Respaldo: un archivo antiguo que Sharp no puede leer se sirve tal cual, sin romper la imagen
+    const dataDir = path.join(TMP, 'uploads');
+    writeFileSync(path.join(dataDir, 'legacy-corrupt.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]));
+    const fb = await fetch(B + '/uploads/w/480/legacy-corrupt.png');
+    ok(fb.status === 200 && (await fb.arrayBuffer()).byteLength === 12, 'si no se puede generar la variante, se sirve el original (respaldo)');
+    ok(!existsSync(path.join(dataDir, '480')), 'la caché de variantes no ensucia la carpeta de subidas');
+    const car = (await call('/api/content')).data.fleet.find(c => c.id === carId);
+    const k = car.images.indexOf(url);
+    ok(car.sizes?.[k]?.[0] === 2400 && car.sizes[k][1] === 1600, 'el contenido público trae las dimensiones de cada foto (width/height)');
+  }
 } catch (e) {
   fails++;
   console.error('❌ Error inesperado:', e);

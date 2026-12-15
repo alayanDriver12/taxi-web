@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Legal, { LEGAL_PATHS } from './Legal.jsx';
 import Pay, { payTokenFromPath } from './Pay.jsx';
 import Fleet from './Fleet.jsx';
+import ResponsiveImage from './ResponsiveImage.jsx';
 import BookingForm from './BookingForm.jsx';
 import { FixedRates, KmRates, PriceTable, Coverage } from './Rates.jsx';
 import { fill, withLang } from './util.js';
@@ -85,7 +86,7 @@ export default function App({ content, url }) {
     document.getElementById('reserva')?.scrollIntoView({ behavior: 'smooth' });
   };
   const pricing = content.pricing;
-  const fleetThumbs = content.fleet.map(c => c.images[0]).filter(Boolean).slice(0, 2);
+  const fleetThumbs = content.fleet.filter(c => c.images[0]).slice(0, 2).map(c => ({ src: c.images[0], dims: c.sizes?.[0] }));
   const isHome = page.kind === 'home';
   const anchor = id => (isHome ? `#${id}` : `${HOME[lang]}#${id}`); // en otras páginas, a la sección de la portada
   const bookHref = page.kind === 'route' || page.kind === 'group' || isHome ? '#reserva' : `${HOME[lang]}#reserva`;
@@ -326,7 +327,7 @@ export default function App({ content, url }) {
               <div className="mt-6 text-[11px] leading-relaxed text-white/40">{t.booking.cancel}</div>
             </div>
             <div className="mt-8 flex gap-3">
-              {fleetThumbs.map(src => <img key={src} src={src} className="h-16 w-24 object-cover rounded-xl border border-white/10" alt="" />)}
+              {fleetThumbs.map(t => <ResponsiveImage key={t.src} src={t.src} dims={[96, 64]} sizes="96px" widths={[480]} defaultWidth={480} className="h-16 w-24 object-cover rounded-xl border border-white/10" />)}
               <div className="text-[11px] text-white/50 leading-relaxed">
                 {t.booking.fleetNote}
                 <br />

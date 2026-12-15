@@ -17,5 +17,6 @@ COPY package.json server.js ./
 COPY lib ./lib
 COPY content ./content
 COPY panel ./panel
+COPY scripts ./scripts
 ENV NODE_ENV=production
 CMD ["node","server.js"]
